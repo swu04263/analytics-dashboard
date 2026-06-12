@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>用户行为分析看板</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1117; --bg2: #1a1d27; --bg3: #22263a;
+    --border: rgba(255,255,255,0.07);
+    --text: #e8eaf0; --text2: #9ca3b0; --text3: #5c6270;
+    --blue: #4e8fff; --teal: #00c896; --amber: #f5a623;
+    --coral: #ff6b6b; --purple: #a78bfa;
+    --radius: 12px;
+  }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; min-height: 100vh; }
+
+  /* Header */
+  .header { background: var(--bg2); border-bottom: 1px solid var(--border); padding: 0 28px; display: flex; align-items: center; justify-content: space-between; height: 58px; position: sticky; top: 0; z-index: 100; }
+  .header-left { display: flex; align-items: center; gap: 12px; }
+  .logo { width: 28px; height: 28px; background: linear-gradient(135deg, var(--blue), var(--purple)); border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: #fff; }
+  .header h1 { font-size: 15px; font-weight: 600; color: var(--text); }
+  .header-right { display: flex; align-items: center; gap: 10px; }
+  .range-btn { padding: 5px 12px; background: var(--bg3); border: 1px solid var(--border); border-radius: 6px; color: var(--text2); font-size: 12px; cursor: pointer; transition: all .15s; }
+  .range-btn:hover, .range-btn.active { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .refresh-btn { padding: 5px 12px; background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--text2); font-size: 12px; cursor: pointer; transition: all .15s; }
+  .refresh-btn:hover { border-color: var(--teal); color: var(--teal); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--teal); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* Layout */
+  .main { padding: 24px 28px; max-width: 1600px; margin: 0 auto; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+  .grid-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+  .grid-full { margin-bottom: 20px; }
+  @media (max-width: 1200px) { .grid-4 { grid-template-columns: repeat(2,1fr); } .grid-3 { grid-template-columns: 1fr; } }
+  @media (max-width: 768px) { .grid-2,.grid-4 { grid-template-columns: 1fr; } .main { padding: 16px; } }
+
+  /* Card */
+  .card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+  .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .card-title { font-size: 13px; font-weight: 500; color: var(--text2); letter-spacing: .3px; }
+  .card-badge { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: var(--bg3); color: var(--text3); }
+
+  /* KPI Cards */
+  .kpi-value { font-size: 32px; font-weight: 700; color: var(--text); line-height: 1.1; letter-spacing: -1px; }
+  .kpi-label { font-size: 12px; color: var(--text3); margin-top: 6px; }
+  .kpi-change { font-size: 12px; margin-top: 8px; display: flex; align-items: center; gap: 4px; }
+  .kpi-change.up { color: var(--teal); }
+  .kpi-change.down { color: var(--coral); }
+  .kpi-accent { width: 3px; height: 40px; border-radius: 2px; float: right; margin-top: -44px; }
+
+  /* Chart containers */
+  .chart { width: 100%; }
+
+  /* Table */
+  .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .data-table th { color: var(--text3); font-weight: 500; padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--border); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  .data-table td { padding: 9px 10px; color: var(--text2); border-bottom: 1px solid rgba(255,255,255,0.03); }
+  .data-table tr:last-child td { border-bottom: none; }
+  .data-table tr:hover td { background: rgba(255,255,255,0.02); }
+  .bar-cell { display: flex; align-items: center; gap: 8px; }
+  .bar-bg { flex: 1; height: 4px; background: var(--bg3); border-radius: 2px; }
+  .bar-fill { height: 4px; background: var(--blue); border-radius: 2px; transition: width .5s; }
+  .rank { width: 20px; height: 20px; border-radius: 4px; background: var(--bg3); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: var(--text3); font-weight: 600; }
+  .rank.top { background: rgba(78,143,255,0.15); color: var(--blue); }
+
+  /* Loading */
+  .skeleton { background: linear-gradient(90deg, var(--bg3) 25%, var(--bg2) 50%, var(--bg3) 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; border-radius: 6px; }
+  @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+  .loading-val { height: 36px; width: 120px; }
+  .section-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: 1px; font-weight: 600; margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+
+  /* Retention */
+  .retention-grid { display: grid; gap: 3px; }
+  .ret-cell { border-radius: 3px; display: flex; align-items: center; justify-content: center; font-size: 10px; color: rgba(255,255,255,0.7); font-weight: 500; height: 28px; }
+
+  /* Device pills */
+  .device-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .device-label { font-size: 13px; color: var(--text2); width: 55px; }
+  .device-bar-bg { flex: 1; height: 6px; background: var(--bg3); border-radius: 3px; }
+  .device-bar { height: 6px; border-radius: 3px; transition: width .5s; }
+  .device-pct { font-size: 12px; color: var(--text3); width: 36px; text-align: right; }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-left">
+    <div class="logo">📊</div>
+    <h1>用户行为分析看板</h1>
+    <div class="dot"></div>
+  </div>
+  <div class="header-right">
+    <button class="range-btn active" onclick="setDays(7,this)">7天</button>
+    <button class="range-btn" onclick="setDays(14,this)">14天</button>
+    <button class="range-btn" onclick="setDays(30,this)">30天</button>
+    <button class="refresh-btn" onclick="loadAll()">↻ 刷新</button>
+  </div>
+</header>
+
+<main class="main">
+  <!-- KPI -->
+  <div class="grid-4">
+    <div class="card" id="kpi-pv">
+      <div class="card-header"><span class="card-title">页面浏览量 (PV)</span></div>
+      <div class="kpi-value skeleton loading-val" id="val-pv"></div>
+      <div class="kpi-accent" style="background:var(--blue)"></div>
+      <div class="kpi-label">近 <span id="days-label-pv">7</span> 天累计</div>
+    </div>
+    <div class="card" id="kpi-uv">
+      <div class="card-header"><span class="card-title">独立访客 (UV)</span></div>
+      <div class="kpi-value skeleton loading-val" id="val-uv"></div>
+      <div class="kpi-accent" style="background:var(--teal)"></div>
+      <div class="kpi-label">近 <span id="days-label-uv">7</span> 天累计</div>
+    </div>
+    <div class="card" id="kpi-sess">
+      <div class="card-header"><span class="card-title">会话数</span></div>
+      <div class="kpi-value skeleton loading-val" id="val-sess"></div>
+      <div class="kpi-accent" style="background:var(--purple)"></div>
+      <div class="kpi-label">近 <span id="days-label-sess">7</span> 天累计</div>
+    </div>
+    <div class="card" id="kpi-bounce">
+      <div class="card-header"><span class="card-title">跳出率</span></div>
+      <div class="kpi-value skeleton loading-val" id="val-bounce"></div>
+      <div class="kpi-accent" style="background:var(--amber)"></div>
+      <div class="kpi-label">近 <span id="days-label-bounce">7</span> 天均值</div>
+    </div>
+  </div>
+
+  <!-- Trend + Funnel -->
+  <div class="grid-3">
+    <div class="card">
+      <div class="card-header"><span class="card-title">访问趋势</span><span class="card-badge" id="trend-badge">PV / UV / 会话</span></div>
+      <div id="chart-trend" class="chart" style="height:260px"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="card-title">转化漏斗</span></div>
+      <div id="chart-funnel" class="chart" style="height:260px"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="card-title">设备分布</span></div>
+      <div id="device-list" style="padding-top:8px"></div>
+      <div style="margin-top:20px">
+        <div class="card-header"><span class="card-title">地区分布</span></div>
+        <div id="chart-country" class="chart" style="height:120px"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hourly heatmap + Pages -->
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header"><span class="card-title">活跃时段热力图</span><span class="card-badge">近7天 · 小时×星期</span></div>
+      <div id="chart-hourly" class="chart" style="height:220px"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="card-title">热门页面 Top 10</span></div>
+      <table class="data-table" id="pages-table">
+        <thead><tr><th>#</th><th>页面</th><th>PV</th><th>流量占比</th></tr></thead>
+        <tbody id="pages-body"><tr><td colspan="4" style="text-align:center;color:var(--text3);padding:20px">加载中…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Retention -->
+  <div class="grid-full">
+    <div class="card">
+      <div class="card-header"><span class="card-title">用户留存率（7日同期群）</span><span class="card-badge">Day 0–7</span></div>
+      <div id="retention-container" style="overflow-x:auto"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const API = '';
+let currentDays = 7;
+let charts = {};
+
+function setDays(d, btn) {
+  currentDays = d;
+  document.querySelectorAll('.range-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('[id^="days-label"]').forEach(el => el.textContent = d);
+  loadAll();
+}
+
+function fmt(n) {
+  if (n >= 10000) return (n/10000).toFixed(1) + '万';
+  if (n >= 1000) return (n/1000).toFixed(1) + 'k';
+  return n;
+}
+
+async function get(path) {
+  const r = await fetch(`${API}${path}`);
+  return r.json();
+}
+
+function initChart(id) {
+  if (charts[id]) return charts[id];
+  const c = echarts.init(document.getElementById(id), 'dark');
+  charts[id] = c;
+  return c;
+}
+
+const baseOpt = {
+  backgroundColor: 'transparent',
+  textStyle: { color: '#9ca3b0', fontFamily: '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif', fontSize: 12 },
+  tooltip: { backgroundColor: '#1a1d27', borderColor: 'rgba(255,255,255,0.1)', textStyle: { color: '#e8eaf0' }, confine: true },
+  grid: { top: 30, right: 16, bottom: 30, left: 48, containLabel: true },
+};
+
+async function loadKPI() {
+  const d = await get(`/api/kpi?days=${currentDays}`);
+  const set = (id, val) => {
+    const el = document.getElementById(id);
+    el.classList.remove('skeleton','loading-val');
+    el.textContent = val;
+  };
+  set('val-pv', fmt(d.pv));
+  set('val-uv', fmt(d.uv));
+  set('val-sess', fmt(d.sessions));
+  set('val-bounce', d.bounce_rate + '%');
+}
+
+async function loadTrend() {
+  const rows = await get(`/api/trend?days=${currentDays}`);
+  const c = initChart('chart-trend');
+  c.setOption({
+    ...baseOpt,
+    legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#9ca3b0', fontSize: 11 }, data: ['PV','UV','会话'] },
+    xAxis: { type: 'category', data: rows.map(r => r.d.slice(5)), axisLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } }, axisLabel: { color: '#5c6270', fontSize: 11 }, splitLine: { show: false } },
+    yAxis: { type: 'value', axisLine: { show: false }, axisLabel: { color: '#5c6270', fontSize: 11 }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } } },
+    series: [
+      { name: 'PV', type: 'line', smooth: true, data: rows.map(r => r.pv), symbol: 'none', lineStyle: { color: '#4e8fff', width: 2 }, areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{offset:0,color:'rgba(78,143,255,0.3)'},{offset:1,color:'rgba(78,143,255,0)'}] } } },
+      { name: 'UV', type: 'line', smooth: true, data: rows.map(r => r.uv), symbol: 'none', lineStyle: { color: '#00c896', width: 2 }, areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{offset:0,color:'rgba(0,200,150,0.2)'},{offset:1,color:'rgba(0,200,150,0)'}] } } },
+      { name: '会话', type: 'line', smooth: true, data: rows.map(r => r.sessions), symbol: 'none', lineStyle: { color: '#a78bfa', width: 2 } }
+    ]
+  });
+}
+
+async function loadFunnel() {
+  const rows = await get(`/api/funnel?days=${currentDays}`);
+  const labels = { click_btn:'点击按钮', form_submit:'提交表单', add_to_cart:'加入购物车', checkout_start:'开始结账', purchase:'完成购买' };
+  const max = rows[0]?.users || 1;
+  const c = initChart('chart-funnel');
+  c.setOption({
+    backgroundColor: 'transparent',
+    tooltip: { backgroundColor: '#1a1d27', borderColor: 'rgba(255,255,255,0.1)', textStyle: { color: '#e8eaf0' }, formatter: p => `${p.name}<br/>用户数: <b>${p.value}</b><br/>转化率: ${((p.value/max)*100).toFixed(1)}%` },
+    series: [{
+      type: 'funnel', top: 10, bottom: 10, left: '10%', width: '80%',
+      min: 0, max: max, minSize: '30%', maxSize: '100%',
+      sort: 'descending', gap: 4,
+      label: { show: true, position: 'inside', color: '#fff', fontSize: 12, formatter: p => `${labels[p.name]||p.name}\n${p.value}` },
+      itemStyle: { borderWidth: 0 },
+      data: rows.map((r, i) => ({ name: r.step, value: r.users, itemStyle: { color: ['#4e8fff','#7c6dfa','#a78bfa','#f5a623','#00c896'][i] } }))
+    }]
+  });
+}
+
+async function loadPages() {
+  const rows = await get(`/api/pages?days=${currentDays}`);
+  const maxPV = rows[0]?.pv || 1;
+  const tbody = document.getElementById('pages-body');
+  tbody.innerHTML = rows.map((r, i) => `
+    <tr>
+      <td><span class="rank ${i<3?'top':''}">${i+1}</span></td>
+      <td style="font-family:monospace;font-size:12px;color:var(--text)">${r.page}</td>
+      <td style="color:var(--text);font-weight:600">${fmt(r.pv)}</td>
+      <td><div class="bar-cell"><div class="bar-bg"><div class="bar-fill" style="width:${(r.pv/maxPV*100).toFixed(0)}%"></div></div><span style="font-size:11px;color:var(--text3);width:32px">${(r.pv/maxPV*100).toFixed(0)}%</span></div></td>
+    </tr>`).join('');
+}
+
+async function loadDevices() {
+  const rows = await get(`/api/devices?days=${currentDays}`);
+  const total = rows.reduce((s, r) => s + r.uv, 0);
+  const colors = { desktop: '#4e8fff', mobile: '#00c896', tablet: '#a78bfa' };
+  const labels = { desktop: '桌面端', mobile: '移动端', tablet: '平板' };
+  document.getElementById('device-list').innerHTML = rows.map(r => `
+    <div class="device-row">
+      <span class="device-label">${labels[r.device]||r.device}</span>
+      <div class="device-bar-bg"><div class="device-bar" style="width:${(r.uv/total*100).toFixed(0)}%;background:${colors[r.device]||'#4e8fff'}"></div></div>
+      <span class="device-pct">${(r.uv/total*100).toFixed(0)}%</span>
+    </div>`).join('');
+}
+
+async function loadCountry() {
+  const rows = await get(`/api/countries?days=${currentDays}`);
+  const c = initChart('chart-country');
+  c.setOption({
+    backgroundColor: 'transparent',
+    tooltip: { backgroundColor: '#1a1d27', borderColor: 'rgba(255,255,255,0.1)', textStyle: { color: '#e8eaf0' } },
+    xAxis: { type: 'category', data: rows.map(r => r.country), axisLabel: { color: '#5c6270', fontSize: 11 }, axisLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } }, splitLine: { show: false } },
+    yAxis: { type: 'value', axisLabel: { color: '#5c6270', fontSize: 10 }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }, axisLine: { show: false } },
+    grid: { top: 8, right: 8, bottom: 22, left: 36 },
+    series: [{ type: 'bar', data: rows.map(r => r.uv), itemStyle: { color: '#4e8fff', borderRadius: [3,3,0,0] }, barMaxWidth: 28 }]
+  });
+}
+
+async function loadHourly() {
+  const rows = await get('/api/hourly?days=7');
+  const days = ['日','一','二','三','四','五','六'];
+  const matrix = Array.from({length:24}, () => Array(7).fill(0));
+  let maxVal = 0;
+  rows.forEach(r => { matrix[r.hour][r.weekday] = r.pv; maxVal = Math.max(maxVal, r.pv); });
+  const data = [];
+  for (let h=0; h<24; h++) for (let d=0; d<7; d++) data.push([d, h, matrix[h][d]]);
+  const c = initChart('chart-hourly');
+  c.setOption({
+    backgroundColor: 'transparent',
+    tooltip: { backgroundColor: '#1a1d27', borderColor: 'rgba(255,255,255,0.1)', textStyle: { color: '#e8eaf0' }, formatter: p => `周${days[p.data[0]]} ${p.data[1]}:00<br/>PV: <b>${p.data[2]}</b>` },
+    grid: { top: 10, right: 60, bottom: 30, left: 36 },
+    xAxis: { type: 'category', data: days, axisLabel: { color: '#5c6270', fontSize: 11 }, axisLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } }, splitLine: { show: false } },
+    yAxis: { type: 'category', data: Array.from({length:24},(_,i)=>i+':00'), axisLabel: { color: '#5c6270', fontSize: 10 }, axisLine: { show: false }, splitLine: { show: false } },
+    visualMap: { min: 0, max: maxVal, calculable: false, orient: 'vertical', right: 0, top: 'center', inRange: { color: ['#1a1d27','#1a3a6b','#4e8fff'] }, textStyle: { color: '#5c6270', fontSize: 10 } },
+    series: [{ type: 'heatmap', data, itemStyle: { borderRadius: 3, borderColor: 'var(--bg2)', borderWidth: 2 } }]
+  });
+}
+
+async function loadRetention() {
+  const rows = await get('/api/retention');
+  if (!rows.length) return;
+  const cohorts = [...new Set(rows.map(r => r.cohort))].sort().slice(-7);
+  const container = document.getElementById('retention-container');
+  const days = [0,1,2,3,4,5,6,7];
+  const byKey = {};
+  rows.forEach(r => { byKey[`${r.cohort}_${r.day}`] = r.users; });
+
+  const headerHTML = `<div style="display:grid;grid-template-columns:100px repeat(8,1fr);gap:3px;min-width:500px">
+    <div style="font-size:11px;color:var(--text3);padding:4px">同期群</div>
+    ${days.map(d => `<div style="font-size:11px;color:var(--text3);text-align:center;padding:4px">Day ${d}</div>`).join('')}
+  </div>`;
+
+  const rowsHTML = cohorts.map(cohort => {
+    const day0 = byKey[`${cohort}_0`] || 1;
+    return `<div style="display:grid;grid-template-columns:100px repeat(8,1fr);gap:3px;min-width:500px;margin-bottom:3px">
+      <div style="font-size:11px;color:var(--text2);padding:6px 4px;align-self:center">${cohort.slice(5)}</div>
+      ${days.map(d => {
+        const v = byKey[`${cohort}_${d}`] ?? null;
+        if (v === null) return `<div style="border-radius:3px;height:32px;background:var(--bg3)"></div>`;
+        const pct = Math.round(v / day0 * 100);
+        const alpha = d === 0 ? 1 : Math.max(0.08, pct/100);
+        const bg = d === 0 ? '#4e8fff' : `rgba(78,143,255,${alpha})`;
+        return `<div style="border-radius:3px;height:32px;background:${bg};display:flex;align-items:center;justify-content:center;font-size:11px;color:rgba(255,255,255,${d===0?1:0.8});font-weight:500">${pct}%</div>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+
+  container.innerHTML = headerHTML + rowsHTML;
+}
+
+async function loadAll() {
+  await Promise.all([loadKPI(), loadTrend(), loadFunnel(), loadPages(), loadDevices(), loadCountry(), loadHourly(), loadRetention()]);
+}
+
+window.addEventListener('resize', () => Object.values(charts).forEach(c => c.resize()));
+loadAll();
+</script>
+</body>
+</html>
